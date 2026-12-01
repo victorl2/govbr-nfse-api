@@ -38,8 +38,14 @@ fn existe_parado(container: &str) -> bool {
         && !em_execucao(container)
 }
 
+/// A variável pela qual o serviço recebe o token do Bitwarden Secrets Manager.
+pub const TOKEN_BITWARDEN: &str = "NFSE_BWS_ACCESS_TOKEN";
+
 /// Os argumentos do `docker run`. Separado para poder ser testado sem Docker.
-pub fn argumentos(d: &Docker, senha: Option<&str>) -> Vec<String> {
+///
+/// Com `bitwarden`, o serviço busca certificado e senha no cofre: nada do disco
+/// é montado e o token entra só pelo nome.
+pub fn argumentos(d: &Docker, senha: Option<&str>, bitwarden: bool) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "run".into(),
         "--detach".into(),
@@ -49,17 +55,25 @@ pub fn argumentos(d: &Docker, senha: Option<&str>) -> Vec<String> {
         d.memoria.clone(),
         "--publish".into(),
         format!("{}:8080", d.porta),
-        // O certificado entra somente-leitura, e o entrypoint cuida da permissão.
-        "--volume".into(),
-        format!("{}:/secure/ecnpj.p12:ro", d.certificado),
         "--volume".into(),
         format!("{}:/var/lib/nfse", d.dados),
         "--env".into(),
         format!("NFSE_PROFILE={}", d.profile),
-        "--env".into(),
-        "NFSE_CERT_PATH=/secure/ecnpj.p12".into(),
     ];
-    if let Some(senha) = senha {
+    if !bitwarden && !d.certificado.is_empty() {
+        // O certificado entra somente-leitura, e o entrypoint cuida da permissão.
+        args.push("--volume".into());
+        args.push(format!("{}:/secure/ecnpj.p12:ro", d.certificado));
+        args.push("--env".into());
+        args.push("NFSE_CERT_PATH=/secure/ecnpj.p12".into());
+    }
+    if bitwarden {
+        // Sem valor: o Docker copia do ambiente do processo `docker`, então o
+        // token nunca aparece na linha de comando (que qualquer um vê com `ps`).
+        args.push("--env".into());
+        args.push(TOKEN_BITWARDEN.into());
+    }
+    if let Some(senha) = senha.filter(|_| !bitwarden) {
         args.push("--env".into());
         args.push(format!("NFSE_CERT_PASSWORD={senha}"));
     }
@@ -81,17 +95,30 @@ pub fn subir(d: &Docker, url_health: &str) -> Result<bool, Error> {
             .status();
     }
 
-    let senha = match &d.senha_comando {
-        Some(cmd) => Some(executar_para_senha(cmd)?),
-        None => None,
+    let token = token_bitwarden(d)?;
+    if token.is_none() && d.certificado.is_empty() {
+        return Err(Error::Local(format!(
+            "o contêiner {} não tem de onde tirar o certificado: exporte BWS_ACCESS_TOKEN \
+             (certificado no Bitwarden), configure --bitwarden-token-comando, ou --certificado",
+            d.container
+        )));
+    }
+    // No modo Bitwarden a senha também vem do cofre.
+    let senha = match (&d.senha_comando, &token) {
+        (Some(cmd), None) => Some(executar_comando_secreto(cmd, "da senha do certificado")?),
+        _ => None,
     };
 
     eprintln!(
         "subindo {} ({}), perfil {} na porta {}…",
         d.container, d.imagem, d.profile, d.porta
     );
-    let saida_run = Command::new("docker")
-        .args(argumentos(d, senha.as_deref()))
+    let mut docker_run = Command::new("docker");
+    docker_run.args(argumentos(d, senha.as_deref(), token.is_some()));
+    if let Some(token) = &token {
+        docker_run.env(TOKEN_BITWARDEN, token);
+    }
+    let saida_run = docker_run
         .output()
         .map_err(|e| Error::Local(format!("não foi possível executar o docker: {e}")))?;
     if !saida_run.status.success() {
@@ -168,27 +195,39 @@ fn esperar(url_health: &str, container: &str) -> Result<(), Error> {
 
 /// Roda o comando que devolve a senha. A saída é tratada como segredo: nunca é
 /// impressa, nem em caso de erro.
-fn executar_para_senha(comando: &str) -> Result<String, Error> {
+/// O token do Bitwarden Secrets Manager: o comando configurado, senão o
+/// `BWS_ACCESS_TOKEN` do ambiente (o mesmo que o `bws` usa). Sem nenhum dos dois,
+/// o certificado vem do arquivo, como antes.
+fn token_bitwarden(d: &Docker) -> Result<Option<String>, Error> {
+    if let Some(cmd) = &d.bitwarden_token_comando {
+        return executar_comando_secreto(cmd, "do token do Bitwarden").map(Some);
+    }
+    Ok(std::env::var("BWS_ACCESS_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty()))
+}
+
+/// Roda um comando que imprime um segredo (senha, token). A saída nunca vai
+/// para mensagens de erro.
+fn executar_comando_secreto(comando: &str, o_que: &str) -> Result<String, Error> {
     let saida_cmd = Command::new("sh")
         .arg("-c")
         .arg(comando)
         .output()
-        .map_err(|e| Error::Local(format!("não foi possível rodar o comando da senha: {e}")))?;
+        .map_err(|e| Error::Local(format!("não foi possível rodar o comando {o_que}: {e}")))?;
     if !saida_cmd.status.success() {
-        return Err(Error::Local(
-            "o comando da senha do certificado falhou (a saída não é mostrada por ser segredo)"
-                .into(),
-        ));
+        return Err(Error::Local(format!(
+            "o comando {o_que} falhou (a saída não é mostrada por ser segredo)"
+        )));
     }
-    let senha = String::from_utf8_lossy(&saida_cmd.stdout)
+    let segredo = String::from_utf8_lossy(&saida_cmd.stdout)
         .trim()
         .to_string();
-    if senha.is_empty() {
-        return Err(Error::Local(
-            "o comando da senha do certificado não devolveu nada".into(),
-        ));
+    if segredo.is_empty() {
+        return Err(Error::Local(format!("o comando {o_que} não devolveu nada")));
     }
-    Ok(senha)
+    Ok(segredo)
 }
 
 fn saida(cmd: &mut Command) -> Option<String> {

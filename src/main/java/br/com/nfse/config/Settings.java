@@ -4,6 +4,7 @@ import br.com.nfse.signing.SignatureAlgorithm;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * Builds {@link NfseProperties} from the environment, replacing Spring Boot's
@@ -68,16 +69,28 @@ public final class Settings {
                 env("NFSE_SEFIN_BASE_URL", sefin),
                 env("NFSE_ADN_BASE_URL", adn),
                 Boolean.parseBoolean(env("NFSE_CONNECTIVITY_CHECK", String.valueOf(probeOnStartup))),
-                new NfseProperties.Certificate(
-                        env("NFSE_CERT_PATH", "certs/dummy.p12"),
-                        env("NFSE_CERT_PASSWORD", "changeit"),
-                        env("NFSE_CERT_TYPE", "PKCS12")),
+                certificate(),
                 // RSA-SHA256: the JDK's XMLDSig verifier refuses SHA-1 outright and
                 // SEFIN accepts SHA-256 (resolved live 2026-08-28).
                 new NfseProperties.Signature(SignatureAlgorithm.RSA_SHA256),
                 new NfseProperties.Http(
                         Duration.ofSeconds(Long.parseLong(env("NFSE_CONNECT_TIMEOUT_SECONDS", "10"))),
                         Duration.ofSeconds(Long.parseLong(env("NFSE_READ_TIMEOUT_SECONDS", "60")))));
+    }
+
+    /**
+     * The keystore comes from a file when {@code NFSE_CERT_PATH} is set, otherwise
+     * from {@code NFSE_CERT_P12_BASE64} (normally a Bitwarden secret, so the
+     * e-CNPJ never touches the disk), otherwise from the local dummy.
+     */
+    private static NfseProperties.Certificate certificate() {
+        String path = env("NFSE_CERT_PATH", null);
+        String base64 = path == null ? env("NFSE_CERT_P12_BASE64", null) : null;
+        return new NfseProperties.Certificate(
+                base64 == null && path == null ? "certs/dummy.p12" : path,
+                env("NFSE_CERT_PASSWORD", "changeit"),
+                env("NFSE_CERT_TYPE", "PKCS12"),
+                base64);
     }
 
     /**
@@ -111,8 +124,30 @@ public final class Settings {
         return Duration.ofSeconds(Long.parseLong(env("NFSE_RENDER_QUEUE_TIMEOUT_SECONDS", "10")));
     }
 
+    /**
+     * Names of the settings that came from Bitwarden Secrets Manager, for the
+     * startup log. Never the values.
+     */
+    public static java.util.Set<String> fromBitwarden() {
+        return vault().keySet();
+    }
+
+    private static Map<String, String> vault;
+
+    /** Fetched once, on the first setting the process environment does not have. */
+    private static synchronized Map<String, String> vault() {
+        if (vault == null) {
+            vault = BitwardenSecrets.load();
+        }
+        return vault;
+    }
+
+    /** The process environment first, then Bitwarden, then the fallback. */
     private static String env(String name, String fallback) {
         String value = System.getenv(name);
+        if (value == null || value.isBlank()) {
+            value = vault().get(name);
+        }
         return (value == null || value.isBlank()) ? fallback : value;
     }
 }

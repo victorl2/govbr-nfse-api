@@ -252,15 +252,20 @@ enum AcaoConfig {
         /// Porta no host
         #[arg(long)]
         porta: u16,
-        /// Caminho do certificado e-CNPJ no host
+        /// Caminho do certificado e-CNPJ no host (dispensável com o certificado no Bitwarden)
         #[arg(long)]
-        certificado: PathBuf,
+        certificado: Option<PathBuf>,
         /// Diretório dos registros de emissão no host
         #[arg(long)]
         dados: PathBuf,
         /// Comando que imprime a senha do certificado (nunca a senha em si)
         #[arg(long)]
         senha_comando: Option<String>,
+        /// Comando que imprime o access token do Bitwarden Secrets Manager (sem ele,
+        /// vale o BWS_ACCESS_TOKEN do ambiente); com token, certificado e senha
+        /// vêm do cofre e nada do disco é montado
+        #[arg(long)]
+        bitwarden_token_comando: Option<String>,
         #[arg(long, default_value = "ghcr.io/victorl2/govbr-nfse-api:latest")]
         imagem: String,
         #[arg(long, default_value = "nfse")]
@@ -1071,6 +1076,7 @@ fn executar_config(
             certificado,
             dados,
             senha_comando,
+            bitwarden_token_comando,
             imagem,
             container_prefixo,
             memoria,
@@ -1085,9 +1091,13 @@ fn executar_config(
                 container: format!("{container_prefixo}-{nome}"),
                 porta: *porta,
                 profile: profile.clone(),
-                certificado: caminho_absoluto(certificado)?,
+                certificado: match certificado {
+                    Some(c) => caminho_absoluto(c)?,
+                    None => String::new(),
+                },
                 dados: caminho_absoluto(dados)?,
                 senha_comando: senha_comando.clone(),
+                bitwarden_token_comando: bitwarden_token_comando.clone(),
                 memoria: memoria.clone(),
             };
             let url = format!("http://localhost:{porta}");

@@ -52,6 +52,14 @@
             <artifactId>jackson-datatype-jsr310</artifactId>
         </dependency>
 
+        <!-- The e-CNPJ and its password, fetched from Bitwarden Secrets Manager at
+             startup when NFSE_BWS_ACCESS_TOKEN is set. Pure JDK, no transitives. -->
+        <dependency>
+            <groupId>com.github.victorl2</groupId>
+            <artifactId>bitwarden-sm-java</artifactId>
+            <version>v0.1.0</version>
+        </dependency>
+
         <!-- Logging: SLF4J API + Logback, configured by src/main/resources/logback.xml. -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
@@ -104,6 +112,16 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <!-- bitwarden-sm-java is published through JitPack, built from its GitHub
+         release tags (https://github.com/victorl2/bitwarden-sm-java). Maven
+         Central is still searched first for everything else. -->
+    <repositories>
+        <repository>
+            <id>jitpack.io</id>
+            <url>https://jitpack.io</url>
+        </repository>
+    </repositories>
 
     <build>
         <finalName>nfse</finalName>

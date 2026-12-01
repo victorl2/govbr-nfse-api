@@ -19,7 +19,29 @@ public record NfseProperties(
         Signature signature,
         Http http
 ) {
-    public record Certificate(String path, String password, String type) {
+    /**
+     * @param path     the keystore file; ignored when {@code base64} is set
+     * @param password the keystore password
+     * @param type     the keystore type, PKCS12 by default
+     * @param base64   the keystore itself, base64-encoded, when it comes from
+     *                 Bitwarden instead of a file; null otherwise
+     */
+    public record Certificate(String path, String password, String type, String base64) {
+
+        public Certificate(String path, String password, String type) {
+            this(path, password, type, null);
+        }
+
+        /** Where the keystore came from, for logs. Never the contents. */
+        public String source() {
+            return base64 != null ? "NFSE_CERT_P12_BASE64" : path;
+        }
+
+        @Override
+        public String toString() {
+            return "Certificate[source=" + source() + ", type=" + typeOrDefault() + "]";
+        }
+
         public String typeOrDefault() {
             return (type == null || type.isBlank()) ? "PKCS12" : type;
         }

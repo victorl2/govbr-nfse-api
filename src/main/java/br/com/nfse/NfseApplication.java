@@ -50,6 +50,9 @@ public final class NfseApplication {
 
     public static void main(String[] args) throws Exception {
         NfseProperties props = Settings.fromEnvironment();
+        if (!Settings.fromBitwarden().isEmpty()) {
+            log.info("Loaded from Bitwarden Secrets Manager: {}", Settings.fromBitwarden());
+        }
         ObjectMapper json = Json.mapper();
 
         Assembly assembly = assemble(props, Settings.dataDir(), json);
@@ -181,8 +184,10 @@ public final class NfseApplication {
     private static void reportStartup(NfseProperties props, CertificateLoader certificateLoader,
                                       SefinClient sefinClient) {
         CertificateInfo cert = certificateLoader.info();
-        log.info("NFS-e starting: environment={} tpAmb={} sefin={} cert.subject='{}' cert.expiresInDays={}",
-                props.environment(), props.tpAmb(), props.sefinBaseUrl(), cert.subject(), cert.daysToExpiry());
+        log.info("NFS-e starting: environment={} tpAmb={} sefin={} cert.source={} cert.subject='{}' "
+                        + "cert.expiresInDays={}",
+                props.environment(), props.tpAmb(), props.sefinBaseUrl(), props.certificate().source(),
+                cert.subject(), cert.daysToExpiry());
 
         if (cert.daysToExpiry() < 30) {
             log.warn("Certificate expires in {} days — renew the e-CNPJ A1 soon.", cert.daysToExpiry());

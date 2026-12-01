@@ -438,15 +438,72 @@ fn docker_exemplo(profile: &str, porta: u16) -> config::Docker {
         certificado: "/Users/victor/.nfse/ecnpj.p12".into(),
         dados: "/Users/victor/.nfse/data".into(),
         senha_comando: None,
+        bitwarden_token_comando: None,
         memoria: "192m".into(),
     }
+}
+
+#[test]
+fn com_bitwarden_nada_do_disco_e_montado() {
+    // O certificado configurado é ignorado: o cofre manda.
+    let d = docker_exemplo("producao", 8081);
+    let args = docker::argumentos(&d, Some("senha"), true);
+    let linha = args.join(" ");
+    assert!(!linha.contains("NFSE_CERT_PASSWORD"), "{linha}");
+    assert!(!linha.contains("ecnpj.p12"), "{linha}");
+    assert!(!linha.contains("NFSE_CERT_PATH"), "{linha}");
+    // Os dados continuam montados: são o estado do serviço, não segredo.
+    assert!(
+        linha.contains("/Users/victor/.nfse/data:/var/lib/nfse"),
+        "{linha}"
+    );
+    // O token entra só pelo nome: o Docker copia o valor do ambiente do processo.
+    let i = args
+        .iter()
+        .position(|a| a == docker::TOKEN_BITWARDEN)
+        .expect("token ausente");
+    assert_eq!(args[i - 1], "--env");
+    assert!(!args
+        .iter()
+        .any(|a| a.starts_with(&format!("{}=", docker::TOKEN_BITWARDEN))));
+}
+
+#[test]
+fn o_token_do_bitwarden_e_o_comando_nunca_o_valor() {
+    let mut d = docker_exemplo("producao", 8081);
+    d.certificado = String::new();
+    d.bitwarden_token_comando = Some("printenv BWS_ACCESS_TOKEN".into());
+    let json = serde_json::to_value(&d).expect("serializar");
+    let campos = json.as_object().expect("objeto");
+    assert!(campos.contains_key("bitwardenTokenComando"));
+    // Sem certificado no disco, o campo some do config em vez de ficar vazio.
+    assert!(!campos.contains_key("certificado"));
+    for proibido in ["token", "bitwardenToken", "accessToken"] {
+        assert!(
+            !campos.contains_key(proibido),
+            "config não pode ter '{proibido}'"
+        );
+    }
+}
+
+#[test]
+fn config_antigo_sem_bitwarden_continua_valendo() {
+    let d: config::Docker = serde_json::from_value(serde_json::json!({
+        "imagem": "x", "container": "nfse-uat", "porta": 8080, "profile": "restrita",
+        "certificado": "/c/ecnpj.p12", "dados": "/d"
+    }))
+    .expect("config antigo deve continuar lendo");
+    assert!(d.bitwarden_token_comando.is_none());
+    assert!(docker::argumentos(&d, None, false)
+        .join(" ")
+        .contains("ecnpj.p12:ro"));
 }
 
 #[test]
 fn o_profile_e_a_porta_chegam_ao_conteiner() {
     // É o NFSE_PROFILE que decide o tpAmb. Trocá-lo aqui é emitir no ambiente
     // errado, então vale prender exatamente o que vai na linha de comando.
-    let args = docker::argumentos(&docker_exemplo("producao", 8081), None);
+    let args = docker::argumentos(&docker_exemplo("producao", 8081), None, false);
     let linha = args.join(" ");
     assert!(linha.contains("NFSE_PROFILE=producao"), "{linha}");
     assert!(linha.contains("8081:8080"), "{linha}");
@@ -461,8 +518,8 @@ fn o_profile_e_a_porta_chegam_ao_conteiner() {
 
 #[test]
 fn uat_e_producao_nao_se_confundem() {
-    let uat = docker::argumentos(&docker_exemplo("restrita", 8080), None).join(" ");
-    let prod = docker::argumentos(&docker_exemplo("producao", 8081), None).join(" ");
+    let uat = docker::argumentos(&docker_exemplo("restrita", 8080), None, false).join(" ");
+    let prod = docker::argumentos(&docker_exemplo("producao", 8081), None, false).join(" ");
     assert!(uat.contains("NFSE_PROFILE=restrita") && !uat.contains("producao"));
     assert!(prod.contains("NFSE_PROFILE=producao") && !prod.contains("restrita"));
     // Nomes de contêiner distintos, senão um substitui o outro.
@@ -471,13 +528,14 @@ fn uat_e_producao_nao_se_confundem() {
 
 #[test]
 fn a_senha_so_entra_quando_existe() {
-    let sem = docker::argumentos(&docker_exemplo("restrita", 8080), None).join(" ");
+    let sem = docker::argumentos(&docker_exemplo("restrita", 8080), None, false).join(" ");
     assert!(
         !sem.contains("NFSE_CERT_PASSWORD"),
         "senha vazia não deve virar env"
     );
 
-    let com = docker::argumentos(&docker_exemplo("restrita", 8080), Some("segredo")).join(" ");
+    let com =
+        docker::argumentos(&docker_exemplo("restrita", 8080), Some("segredo"), false).join(" ");
     assert!(com.contains("NFSE_CERT_PASSWORD=segredo"));
 }
 

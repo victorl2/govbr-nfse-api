@@ -46,8 +46,16 @@ pub struct Docker {
     pub porta: u16,
     /// NFSE_PROFILE: `restrita` ou `producao`. É o que decide o tpAmb.
     pub profile: String,
+    /// Caminho do certificado no host, montado somente-leitura. Vazio quando o
+    /// certificado vem do Bitwarden: aí nada do disco entra no contêiner.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub certificado: String,
     pub dados: String,
+    /// Comando que imprime o access token do Bitwarden Secrets Manager. Com ele,
+    /// o serviço busca o certificado e a senha no cofre ao subir
+    /// (NFSE_CERT_P12_BASE64 e NFSE_CERT_PASSWORD).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitwarden_token_comando: Option<String>,
     /// Comando que imprime a senha do certificado na saída padrão.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub senha_comando: Option<String>,

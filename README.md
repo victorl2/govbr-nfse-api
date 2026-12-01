@@ -255,10 +255,41 @@ serviço não consegue emitir nota alguma.
 | Variável | Padrão | Função |
 |---|---|---|
 | `NFSE_PROFILE` | `local` | `local` / `restrita` / `producao`, define host **e** `tpAmb` juntos. |
-| `NFSE_CERT_PATH` / `NFSE_CERT_PASSWORD` |, | O e-CNPJ A1. Nunca embutido na imagem. |
+| `NFSE_BWS_ACCESS_TOKEN` | | Token do Bitwarden Secrets Manager. Com ele, o e-CNPJ e a senha vêm do cofre (veja abaixo). |
+| `NFSE_CERT_PATH` / `NFSE_CERT_PASSWORD` |, | O e-CNPJ A1 em arquivo, quando não vem do Bitwarden. Nunca embutido na imagem. |
 | `NFSE_DATA_DIR` | `/var/lib/nfse` | Contadores e registros de emissão. **Monte.** |
 | `NFSE_MAX_CONCURRENT_RENDERS` | um por núcleo | Limite de DANFSe simultâneas. |
 | `NFSE_CONNECTIVITY_CHECK` | ligado fora de `local` | Sonda mTLS na inicialização. |
+
+### Certificado no Bitwarden Secrets Manager
+
+O e-CNPJ não precisa existir em disco. Com `NFSE_BWS_ACCESS_TOKEN` definido, o
+serviço busca no Bitwarden, ao subir, todo segredo cujo nome começa com `NFSE_`,
+via [bitwarden-sm-java](https://github.com/victorl2/bitwarden-sm-java) (JDK puro,
+roda no runtime musl/jlink da imagem). Esses segredos valem como as variáveis de
+ambiente de mesmo nome, e uma variável de ambiente real sempre tem precedência.
+
+| Segredo no Bitwarden | Conteúdo |
+|---|---|
+| `NFSE_CERT_P12_BASE64` | o `.p12` em base64 (`base64 -i ecnpj.p12`) |
+| `NFSE_CERT_PASSWORD` | a senha do `.p12` |
+
+O certificado é decodificado em memória e nunca é gravado. Se o token estiver
+definido e o cofre não responder, o serviço **não sobe**: subir com o certificado
+dummy seria pior. `NFSE_BWS_PROJECT_ID` restringe a busca a um projeto.
+
+O nome é `NFSE_BWS_ACCESS_TOKEN`, e não o `BWS_ACCESS_TOKEN` do `bws`, de
+propósito: um token exportado no shell não pode fazer o `mvn test` ler o cofre de
+verdade. A CLI, o `scripts/run-restrita.sh` e o `docker run` passam o
+`BWS_ACCESS_TOKEN` do seu shell adiante. Com ele exportado, a CLI não monta
+certificado nenhum, e o token entra no contêiner só pelo nome (`--env
+NFSE_BWS_ACCESS_TOKEN`), nunca na linha de comando.
+
+```bash
+docker run -d -p 8081:8080 -v ~/.nfse/data:/var/lib/nfse \
+  -e NFSE_PROFILE=producao -e NFSE_BWS_ACCESS_TOKEN="$BWS_ACCESS_TOKEN" \
+  ghcr.io/victorl2/govbr-nfse-api:latest
+```
 
 ## Desempenho
 
