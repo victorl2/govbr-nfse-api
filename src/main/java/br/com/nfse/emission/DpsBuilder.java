@@ -15,6 +15,7 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import java.io.StringWriter;
 import java.time.Clock;
+import java.time.OffsetDateTime;
 
 /**
  * Builds the DPS XML (layout v1.01) from an {@link EmitNfseRequest}. The
@@ -48,15 +49,16 @@ public class DpsBuilder {
             infDps.setAttribute("Id", dpsId(request));
 
             text(doc, infDps, "tpAmb", String.valueOf(props.tpAmb()));
+            OffsetDateTime issued = BrasiliaTime.issueMoment(clock);
             text(doc, infDps, "dhEmi", request.dps().dhEmi() != null
                     ? request.dps().dhEmi()
-                    : BrasiliaTime.now(clock));
+                    : BrasiliaTime.format(issued));
             text(doc, infDps, "verAplic", EmitterSoftware.VER_APLIC);
             text(doc, infDps, "serie", request.dps().serie());
             text(doc, infDps, "nDPS", request.dps().number());
             text(doc, infDps, "dCompet", request.dps().dCompet() != null
                     ? request.dps().dCompet()
-                    : BrasiliaTime.today(clock).toString());
+                    : issued.toLocalDate().toString());
             text(doc, infDps, "tpEmit", "1");
             text(doc, infDps, "cLocEmi", request.emitter().municipality());
             appendSubst(doc, infDps, request.substituicao());

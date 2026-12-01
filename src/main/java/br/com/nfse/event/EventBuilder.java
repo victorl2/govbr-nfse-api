@@ -65,7 +65,7 @@ public class EventBuilder {
 
             text(doc, infPedReg, "tpAmb", String.valueOf(props.tpAmb()));
             text(doc, infPedReg, "verAplic", EmitterSoftware.VER_APLIC);
-            text(doc, infPedReg, "dhEvento", BrasiliaTime.now(clock));
+            text(doc, infPedReg, "dhEvento", BrasiliaTime.issueTimestamp(clock));
             if (cnpjAutor != null) {
                 text(doc, infPedReg, "CNPJAutor", cnpjAutor);
             } else {

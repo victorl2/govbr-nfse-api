@@ -1,7 +1,7 @@
 package br.com.nfse.config;
 
 import java.time.Clock;
-import java.time.LocalDate;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -39,9 +39,36 @@ public final class BrasiliaTime {
         return Clock.system(ZONE);
     }
 
-    /** Now, in Brasília, truncated to seconds and formatted for the layout. */
-    public static String now(Clock clock) {
-        return OffsetDateTime.now(clock.withZone(ZONE)).withNano(0).format(TIMESTAMP);
+    /**
+     * How far behind "now" a generated document timestamp is set. SEFIN rejects a
+     * DPS whose {@code dhEmi} is later than its own processing time (E0008), and
+     * SEFIN's clock runs behind true time: on 2026-11-30 production rejected three
+     * notes in a row, each stamped from an NTP-synced host, while SEFIN's
+     * {@code Date} header measured ~1-1.5s behind NTP. A host that is merely
+     * correct must therefore stamp in the past; a minute absorbs SEFIN's lag plus
+     * ordinary host drift (a laptop's Docker VM after sleep) with room to spare.
+     */
+    public static final Duration SEFIN_CLOCK_MARGIN = Duration.ofSeconds(60);
+
+    /**
+     * The moment a document generated now is stamped with: Brasília time, whole
+     * seconds, {@link #SEFIN_CLOCK_MARGIN} in the past. Callers that need both a
+     * timestamp and a date (dhEmi and a defaulted dCompet) take both from one
+     * call, so a note sent just after midnight cannot carry a competência dated
+     * after its own emission.
+     */
+    public static OffsetDateTime issueMoment(Clock clock) {
+        return OffsetDateTime.now(clock.withZone(ZONE)).minus(SEFIN_CLOCK_MARGIN).withNano(0);
+    }
+
+    /** {@link #issueMoment(Clock)} formatted for the layout — dhEmi, dhEvento. */
+    public static String issueTimestamp(Clock clock) {
+        return format(issueMoment(clock));
+    }
+
+    /** A moment formatted as the layout's TSDateTimeUTC, in Brasília time. */
+    public static String format(OffsetDateTime moment) {
+        return moment.atZoneSameInstant(ZONE).format(TIMESTAMP);
     }
 
     /**
@@ -61,11 +88,6 @@ public final class BrasiliaTime {
 
     private static final DateTimeFormatter AUDIT_TIMESTAMP =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSxxx");
-
-    /** Today's date in Brasília — the competência a note emitted "now" belongs to. */
-    public static LocalDate today(Clock clock) {
-        return LocalDate.now(clock.withZone(ZONE));
-    }
 
     /**
      * Re-expresses an offset-carrying ISO timestamp in Brasília time. Values that

@@ -53,13 +53,16 @@ class EventBuilderTest {
         assertTrue(builder.buildCancellation(CHAVE, cancellation()).contains("<tpAmb>2</tpAmb>"));
     }
 
-    /** Like every other timestamp we write, dhEvento is horário de Brasília. */
+    /**
+     * Like every other timestamp we write, dhEvento is horário de Brasília, and
+     * stamped behind now by the SEFIN clock margin (23:30 minus one minute).
+     */
     @Test
     void dhEventoIsHorarioDeBrasiliaWhateverZoneTheHostRunsIn() {
         EventBuilder onUtcHost = new EventBuilder(DryRunTestSupport.localProps(null),
                 Clock.fixed(Instant.parse("2026-09-01T02:30:00Z"), ZoneOffset.UTC));
         assertTrue(onUtcHost.buildCancellation(CHAVE, cancellation())
-                        .contains("<dhEvento>2026-08-31T23:30:00-03:00</dhEvento>"),
+                        .contains("<dhEvento>2026-08-31T23:29:00-03:00</dhEvento>"),
                 onUtcHost.buildCancellation(CHAVE, cancellation()));
     }
 

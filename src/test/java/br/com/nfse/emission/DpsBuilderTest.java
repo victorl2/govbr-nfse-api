@@ -180,11 +180,44 @@ class DpsBuilderTest {
                 req.service(), req.values(), req.ibsCbs(), null, null, null);
 
         String xml = onUtcHost.build(defaulted);
-        assertTrue(xml.contains("<dhEmi>2026-08-31T23:30:00-03:00</dhEmi>"),
+        // 23:30 in Brasília, minus the SEFIN clock margin.
+        assertTrue(xml.contains("<dhEmi>2026-08-31T23:29:00-03:00</dhEmi>"),
                 "dhEmi must be Brasília local time with the -03:00 offset: " + xml);
         assertTrue(xml.contains("<dCompet>2026-08-31</dCompet>"),
                 "competência must follow the Brasília date, not the host's: " + xml);
         assertEquals(List.of(), new DpsSchemaValidator().validateCollecting(xml));
+    }
+
+    /**
+     * SEFIN's clock lags true time, and it rejects a dhEmi later than its own
+     * processing time (E0008 — three production notes on 2026-11-30). A generated
+     * dhEmi is therefore stamped in the past, never at the current second.
+     */
+    @Test
+    void generatedDhEmiIsStampedBehindNowSoSefinsLaggingClockAcceptsIt() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T02:20:01Z"), ZoneOffset.UTC);
+        String xml = new DpsBuilder(DryRunTestSupport.localProps(null), clock).build(defaultedDates());
+        assertTrue(xml.contains("<dhEmi>2026-11-30T23:19:01-03:00</dhEmi>"), xml);
+    }
+
+    /**
+     * Just after midnight the back-dated dhEmi falls on the previous day; the
+     * defaulted competência must follow it, never land after the emission date.
+     */
+    @Test
+    void defaultedCompetenciaFollowsTheBackDatedDhEmiAcrossMidnight() {
+        Clock justAfterMidnight = Clock.fixed(Instant.parse("2026-12-01T03:00:30Z"), ZoneOffset.UTC);
+        String xml = new DpsBuilder(DryRunTestSupport.localProps(null), justAfterMidnight)
+                .build(defaultedDates());
+        assertTrue(xml.contains("<dhEmi>2026-11-30T23:59:30-03:00</dhEmi>"), xml);
+        assertTrue(xml.contains("<dCompet>2026-11-30</dCompet>"), xml);
+    }
+
+    private static EmitNfseRequest defaultedDates() {
+        EmitNfseRequest req = DryRunTestSupport.sampleRequest();
+        return new EmitNfseRequest(
+                req.emitter(), new EmitNfseRequest.Dps("00001", "1", null, null),
+                req.service(), req.values(), req.ibsCbs(), null, null, null);
     }
 
     /** Discounts live in valores/vDescCondIncond, between vServPrest and trib. */
