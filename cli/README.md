@@ -96,6 +96,26 @@ que um dia sai errada, e sair errada aqui significa emitir no ambiente trocado.
 **A senha do certificado não entra no config**: guarda-se o *comando* que a
 devolve, e ela só existe em memória no instante em que o contêiner sobe.
 
+**Com o certificado no Bitwarden Secrets Manager**, nem o `.p12` nem a senha
+precisam existir na máquina. Se houver um token, o contêiner sobe sem montar
+certificado e o serviço busca `NFSE_CERT_P12_BASE64` e `NFSE_CERT_PASSWORD` no
+cofre. `--certificado` e `--senha-comando` passam a ser dispensáveis:
+
+```bash
+nfse config docker prod --profile producao --porta 8081 --dados ~/.nfse/data
+```
+
+O token é procurado no `--bitwarden-token-comando` configurado, em
+`$BWS_ACCESS_TOKEN`, no `launchctl getenv` e no Keychain. Para valer também
+fora do terminal (atalhos, cron), guarde-o uma vez:
+
+```bash
+security add-generic-password -a bws -s bws-access-token -w        # pede o token
+```
+
+Ele entra no contêiner só pelo nome (`--env NFSE_BWS_ACCESS_TOKEN`), nunca na
+linha de comando.
+
 > Com uma tag móvel como `:latest`, a imagem local envelhece calada e passa a
 > rodar código antigo: responde normalmente e só falha no campo que mudou. Use
 > `up --pull`, ou fixe uma tag de versão com `--imagem` para produção.

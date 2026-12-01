@@ -196,16 +196,56 @@ fn esperar(url_health: &str, container: &str) -> Result<(), Error> {
 /// Roda o comando que devolve a senha. A saída é tratada como segredo: nunca é
 /// impressa, nem em caso de erro.
 /// O token do Bitwarden Secrets Manager: o comando configurado, senão o
-/// `BWS_ACCESS_TOKEN` do ambiente (o mesmo que o `bws` usa). Sem nenhum dos dois,
+/// `BWS_ACCESS_TOKEN` (o mesmo que o `bws` usa) do ambiente, do `launchctl` ou
+/// do Keychain (`-a bws -s bws-access-token`). Sem nenhum,
 /// o certificado vem do arquivo, como antes.
 fn token_bitwarden(d: &Docker) -> Result<Option<String>, Error> {
     if let Some(cmd) = &d.bitwarden_token_comando {
         return executar_comando_secreto(cmd, "do token do Bitwarden").map(Some);
     }
-    Ok(std::env::var("BWS_ACCESS_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty()))
+    if let Ok(v) = std::env::var("BWS_ACCESS_TOKEN") {
+        if !v.trim().is_empty() {
+            return Ok(Some(v.trim().to_string()));
+        }
+    }
+    // Fora de um terminal com o ~/.zshrc (atalhos, cron, IDE): launchctl e o
+    // Keychain.
+    if cfg!(target_os = "macos") {
+        for (programa, args) in [
+            ("launchctl", &["getenv", "BWS_ACCESS_TOKEN"][..]),
+            (
+                "security",
+                &[
+                    "find-generic-password",
+                    "-a",
+                    "bws",
+                    "-s",
+                    "bws-access-token",
+                    "-w",
+                ][..],
+            ),
+        ] {
+            if let Some(v) = saida_silenciosa(programa, args) {
+                return Ok(Some(v));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A saída de um comando que imprime um segredo, ou None se ele falhar ou não
+/// imprimir nada. Nem a saída nem o erro vão para o terminal.
+fn saida_silenciosa(programa: &str, args: &[&str]) -> Option<String> {
+    let saida = Command::new(programa)
+        .args(args)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !saida.status.success() {
+        return None;
+    }
+    let valor = String::from_utf8_lossy(&saida.stdout).trim().to_string();
+    (!valor.is_empty()).then_some(valor)
 }
 
 /// Roda um comando que imprime um segredo (senha, token). A saída nunca vai
